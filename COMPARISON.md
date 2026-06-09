@@ -121,7 +121,7 @@ No manual control needed — the aggregator auto-advances rounds when enough wor
 | **Model versioning** | Framework-managed | Monotonic integer versions (`model_v0.safetensors`, `model_v1.safetensors`, …) | **Monotonic versions via `fl:global` stream** |
 | **Aggregation strategy** | `FedAvg` built-in | Custom `FedAvg` (weighted by sample count) in `state.py` | **Custom `FedAvg` in `state.py` (uniform)** |
 | **Control commands** | Flower manages internally | Explicit endpoints: `start`, `pause`, `resume`, `stop` | **No commands — flow is event-driven** |
-| **Aggregator efímero** | No | No | **Yes — reconstructs state from Redis on restart** |
+| **Aggregator efímero** | No | No | **No — local state, assumed stable** |
 | **Workers efímeros** | Supported | Fragile (requires registration) | **Native — no registration needed** |
 | **Scalability target** | 1000s of clients (production) | Tens of clients (educational/research) | **100s of clients (broker bottleneck)** |
 | **Lines of infra code** | ~120 | ~650 | **~800** |

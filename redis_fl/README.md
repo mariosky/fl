@@ -6,7 +6,7 @@ Arquitectura asíncrona y basada en eventos usando **Redis Streams** como broker
 
 ## Filosofía
 
-> Los workers son efímeros y autónomos. El aggregator es efímero y stateless. La única fuente de verdad es **Redis**.
+> Los workers son efímeros y autónomos. El aggregator es estable (un solo proceso durante todo el experimento). Redis actúa solo como **broker de mensajes**, no como base de datos de estado.
 
 - No hay registro de workers.
 - No hay lista de asistencia.
@@ -33,14 +33,13 @@ Arquitectura asíncrona y basada en eventos usando **Redis Streams** como broker
                     │   Streams   │
                     │  fl:global  │
                     │  fl:updates │
-                    │  fl:state   │
                     └──────┬──────┘
                            │
                     ┌──────▼──────┐
                     │  Aggregator │
-                    │  (efímero)  │
-                    │  lock en    │
-                    │  Redis      │
+                    │   (estable) │
+                    │  Estado en  │
+                    │   memoria   │
                     └─────────────┘
 ```
 
@@ -48,21 +47,19 @@ Arquitectura asíncrona y basada en eventos usando **Redis Streams** como broker
 
 ## Estructura de Redis
 
-| Clave / Stream | Tipo | Propósito |
-|----------------|------|-----------|
-| `fl:state` | Hash | Estado del FL: `round`, `version`, `status`, `min_updates`, `target_rounds` |
-| `fl:global` | Stream | Anuncios del modelo global. Cada evento = `{version, round, model_path, epochs, lr}` |
-| `fl:updates` | Stream | Entregas de workers. Cada evento = `{worker_id, round, loss, accuracy, model_path, num_samples}` |
-| `fl:updates:round:{N}` | Set | IDs de workers que entregaron para el round N (evita duplicados) |
-| `fl:aggregator:lock` | String | Lock distribuido para garantizar un solo aggregator activo |
+| Stream | Propósito |
+|--------|-----------|
+| `fl:global` | Anuncios del modelo global. Cada evento = `{version, round, model_path, epochs, lr}` |
+| `fl:updates` | Entregas de workers. Cada evento = `{worker_id, round, loss, accuracy, model_path, num_samples}` |
 
 ---
 
 ## Flujo de un Round
 
-1. **Aggregator arranca** (o revive):
-   - Adquiere lock en Redis.
-   - Lee `fl:state`. Si no existe, inicializa modelo base y publica en `fl:global`.
+1. **Aggregator arranca**:
+   - Inicializa modelo base y guarda en disco.
+   - Estado local: `current_round = 0`, `current_version = 0`.
+   - Publica en `fl:global`.
 
 2. **Workers** (quienes estén vivos):
    - Leen `fl:global` (último evento) → obtienen `version`, `round`, `model_path`.
@@ -72,32 +69,17 @@ Arquitectura asíncrona y basada en eventos usando **Redis Streams** como broker
    - Publican en `fl:updates`.
 
 3. **Aggregator** (bloqueante, eficiente):
-   - `XREADGROUP` sobre `fl:updates` con timeout de 30s.
-   - Para cada update: verifica que sea del round actual, registra en el Set, hace `XACK`.
-   - Cuando `SCARD >= min_updates`:
-     - Carga todos los updates del round.
+   - `XREAD` sobre `fl:updates` con timeout de 30s.
+   - Para cada update: verifica que sea del round actual, guarda `worker_id` en un `set()` de Python.
+   - Cuando `len(delivered) >= min_updates`:
+     - Carga todos los updates del round desde el disco (patrón `round_R_*.safetensors`).
      - Ejecuta **FedAvg**.
      - Guarda nuevo modelo global.
-     - Actualiza `fl:state`.
+     - Incrementa `current_round` y `current_version` en memoria.
      - Publica en `fl:global`.
-     - Limpia el Set del round anterior.
 
 4. **Late arrivals** (updates de rounds pasados):
-   - Se reconocen (`XACK`) pero se **ignoran**.
-
----
-
-## Ephemeral Aggregator
-
-Si el aggregator muere y otro proceso arranca:
-
-1. El nuevo proceso adquiere el lock.
-2. Lee `fl:state` → sabe en qué round y versión va.
-3. Revisa `fl:updates:round:{current}`.
-   - Si ya hay suficientes updates: **agrega inmediatamente** y avanza.
-   - Si no: re-publica el modelo actual en `fl:global` y sigue esperando.
-
-**Todo el estado vive en Redis. El aggregator no tiene memoria local.**
+   - Se **ignoran** (el aggregator solo procesa el round actual).
 
 ---
 
@@ -124,10 +106,10 @@ El volumen compartido `shared_data` monta `/shared` en todos los contenedores.
 | **Comunicación** | gRPC | HTTP REST + polling | **Redis Streams (push/pull nativo)** |
 | **Acoplamiento** | Acoplado a Flower | Acoplado al aggregator | **Desacoplado por broker** |
 | **Workers efímeros** | Soporte nativo | Requiere heartbeat | **Nativo, sin registro** |
-| **Aggregator efímero** | No | No | **Sí, reconstruye estado desde Redis** |
+| **Aggregator efímero** | No | No | **No — estado en memoria, asumido estable** |
 | **Modelos** | Protobuf | SafeTensors + HTTP body | **SafeTensors + volumen compartido** |
 | **Escalabilidad** | Alta | Media | **Alta (broker centralizado)** |
-| **Complejidad** | Baja | Media | **Media-Alta** |
+| **Complejidad** | Baja | Media | **Media** |
 | **CPU ociosa (worker)** | 0% (bloqueante gRPC) | >0% (polling HTTP) | **0% (blocking XREAD)** |
 
 ---
@@ -137,5 +119,5 @@ El volumen compartido `shared_data` monta `/shared` en todos los contenedores.
 1. **Ventana por cantidad mínima**: El aggregator avanza cuando llegan `MIN_UPDATES` updates, no por tiempo.
 2. **Volumen compartido**: Los modelos circulan por disco (`/shared/models/` y `/shared/updates/`), Redis solo coordina.
 3. **Late arrivals ignorados**: Si un worker entrega tarde (round ya cerrado), el update se descarta.
-4. **Lock distribuido**: Solo un aggregator activo. Si muere, otro puede tomar el relevo en segundos.
-5. **Consumer group en `fl:updates`**: Garantiza que un update no se pierda si el aggregator reinicia en medio del procesamiento.
+4. **Aggregator estable**: Estado local en memoria (`current_round`, `current_version`). Para investigación académica asumimos que el aggregator no se reinicia durante el experimento.
+5. **Sin locks ni consumer groups**: `XREAD` simple bloqueante. Código más legible y suficiente para un entorno controlado.
