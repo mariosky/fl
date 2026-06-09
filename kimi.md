@@ -478,3 +478,175 @@
    Con eso cierro el diagrama mental y te propongo la estructura de
    streams exacta antes de programar.
 
+● Excelente pregunta. Voy a ser directo: Redis Streams puede escalar a
+   cientos de workers sin problemas, pero para 1000s el cuello de botella
+   no es Redis — es la arquitectura de agregación centralizada en sí
+   misma.
+
+   Te lo desgloso:
+
+   ───────────────────────────────────────────────────────────────────────
+
+   1. Límites reales de Redis Streams
+
+   ┌──────────────────┬──────────────────────────────────────────────────┐
+   │ Límite           │ Realidad                                         │
+   ├──────────────────┼──────────────────────────────────────────────────┤
+   │ Throughput       │ Redis maneja ~100K-1M ops/seg en un nodo. Para   │
+   │                  │ mensajes pequeños (metadatos), sobra.            │
+   ├──────────────────┼──────────────────────────────────────────────────┤
+   │ Payloads grandes │ Redis no está diseñado para blobs de 5MB en      │
+   │                  │ streams. Nosotros ya evitamos esto: solo         │
+   │                  │ metadatos en Redis, modelos en disco.            │
+   ├──────────────────┼──────────────────────────────────────────────────┤
+   │ Memoria          │ Los streams crecen hasta que haces XTRIM o XDEL. │
+   │                  │ Con 1000 workers * 5 rounds = 5000 eventos, es   │
+   │                  │ insignificante.                                  │
+   ├──────────────────┼──────────────────────────────────────────────────┤
+   │ Single-threaded  │ Redis 7 usa IO threads, pero el core de          │
+   │                  │ ejecución de comandos es single-threaded. Un     │
+   │                  │ solo stream puede saturar un núcleo si hay       │
+   │                  │ muchos consumers/productors pegados.             │
+   └──────────────────┴──────────────────────────────────────────────────┘
+
+   Veredicto: Redis como coordinador de metadatos aguanta miles de
+   workers. El problema aparece en otras partes.
+
+   ───────────────────────────────────────────────────────────────────────
+
+   2. El verdadero cuello de botella: el Aggregator
+
+   Imagina 1000 workers entregando updates en el mismo round:
+
+   • Storage: Leer 1000 archivos de 5MB = 5GB de I/O en disco.
+   • RAM: Cargar 1000 modelos en memoria para hacer FedAvg = necesitas
+   ~50GB+ de RAM.
+   • CPU: torch.stack([1000 tensors]).mean(dim=0) es operación O(n) en
+   memoria y CPU.
+   • Tiempo: Solo la agregación puede tardar minutos.
+
+   No importa si usas Redis, Kafka o HTTP — un aggregator centralizado que
+   hace FedAvg con 1000 modelos colapsa.
+
+   ───────────────────────────────────────────────────────────────────────
+
+   3. ¿Cómo escala FL realmente a 1000s de clients?
+
+   En FL de producción (Google Gboard, Apple Siri, etc.) nunca agregan
+   1000 updates simultáneamente. Usan estas estrategias:
+
+   A. Client Sampling (FedAvg clásico)
+
+   • Tienes 10,000 clients registrados.
+   • Cada round, el servidor muestrea solo 100 (fraction_fit=0.01).
+   • Los otros 9900 ni siquiera entrenan ese round.
+   • Implicación: Tu aggregator nunca ve 1000 updates a la vez. Ve 100.
+
+   B. Agregación Jerárquica (Hierarchical FL)
+
+   ```
+     Workers (1000) → Edge Aggregators (10) → Global Aggregator (1)
+   ```
+
+   • Cada edge aggregator hace FedAvg con 100 workers.
+   • El global solo agrega 10 modelos (uno por edge).
+   • Esto sí escala. Y Redis sigue sirviendo como broker entre edge y
+   global.
+
+   C. FL Asíncrono (FedBuff, FedProx async)
+
+   • No hay rounds sincronizados.
+   • El aggregator aplica cada update inmediatamente al modelo global
+   (como SGD con delays).
+   • No espera a nadie. No hay ventana de agregación.
+   • Throughput: miles de updates/segundo porque no hay
+   torch.stack([1000]).
+
+   D. Gossip / Decentralized
+
+   • No hay aggregator central.
+   • Los workers intercambian modelos entre pares (como BitTorrent).
+   • Escalabilidad: teóricamente infinita. Complejidad: alta.
+
+   ───────────────────────────────────────────────────────────────────────
+
+   4. ¿Kafka vs Redis?
+
+   ┌──────────────────┬───────────────────┬──────────────────────────────┐
+   │                  │ Redis Streams     │ Kafka                        │
+   ├──────────────────┼───────────────────┼──────────────────────────────┤
+   │ Throughput       │ ~100K msg/s por   │ ~1M+ msg/s por partición     │
+   │                  │ nodo              │                              │
+   ├──────────────────┼───────────────────┼──────────────────────────────┤
+   │ Persistencia     │ Opcional          │ Diseñado para persistencia   │
+   │                  │ (RDB/AOF)         │ masiva                       │
+   ├──────────────────┼───────────────────┼──────────────────────────────┤
+   │ Partitioning     │ No nativo en      │ Particiones nativas,         │
+   │                  │ streams           │ replicación                  │
+   ├──────────────────┼───────────────────┼──────────────────────────────┤
+   │ Consumer groups  │ Sí                │ Sí, más maduro               │
+   ├──────────────────┼───────────────────┼──────────────────────────────┤
+   │ Operacional      │ Simple (un        │ Complejo (ZooKeeper/KRaft,   │
+   │                  │ contenedor)       │ clusters)                    │
+   ├──────────────────┼───────────────────┼──────────────────────────────┤
+   │ Para FL          │ Sobrado           │ Overkill                     │
+   │ metadatos        │                   │                              │
+   └──────────────────┴───────────────────┴──────────────────────────────┘
+
+   Para tu caso: Kafka solo tiene sentido si:
+   1. Mides throughput en millones de mensajes/hora (no solo miles).
+   2. Necesitas replicación multi-región.
+   3. Tu equipo ya opera clusters de Kafka.
+
+   Para un experimento de FL con 100-1000 workers, Redis es suficiente y
+   mucho más simple. Si el día de mañana necesitas 100,000 workers, ahí
+   sí: Kafka + agregación jerárquica.
+
+   ───────────────────────────────────────────────────────────────────────
+
+   5. ¿Qué modificar en redis_fl/ para escalar a 1000?
+
+   Sin cambiar de broker, puedes escalar así:
+
+   ┌─────────────────┬───────────────────────────────────────────────────┐
+   │ Cambio          │ Efecto                                            │
+   ├─────────────────┼───────────────────────────────────────────────────┤
+   │ Sampling        │ MIN_UPDATES=100 de 1000 workers activos. Solo 10% │
+   │                 │ participa por round.                              │
+   ├─────────────────┼───────────────────────────────────────────────────┤
+   │ Shard por       │ Un stream fl:updates:round_3, otro                │
+   │ rounds          │ fl:updates:round_4. Redis no trimma streams       │
+   │                 │ antiguos.                                         │
+   ├─────────────────┼───────────────────────────────────────────────────┤
+   │ Agregación      │ En vez de torch.stack([N]).mean(), aplica updates │
+   │ incremental     │ uno a uno: global = (1-α)*global + α*update. O(1) │
+   │                 │ en memoria.                                       │
+   ├─────────────────┼───────────────────────────────────────────────────┤
+   │ Edge            │ 10 instancias del aggregator, cada una con su     │
+   │ aggregators     │ lock y su grupo de workers. Un global aggregator  │
+   │                 │ superior.                                         │
+   ├─────────────────┼───────────────────────────────────────────────────┤
+   │ Async SGD       │ Elimina rounds. Cada update se aplica al modelo   │
+   │ (FedBuff)       │ global inmediatamente con un learning rate decay. │
+   └─────────────────┴───────────────────────────────────────────────────┘
+
+   ───────────────────────────────────────────────────────────────────────
+
+   Conclusión
+
+   La arquitectura redis_fl/ sí da para 1000s de clients, pero no con
+   FedAvg puro y todos entregando en el mismo round. El broker no es el
+   problema; el problema es el costo computacional de agregar 1000 modelos
+   de 5MB.
+
+   Si tu objetivo es escalar:
+   • Opción pragmática: Sampling + MIN_UPDATES=100 en redis_fl/. Redis
+   aguanta perfecto.
+   • Opción académica: Implementar FedBuff (async SGD) en redis_fl/.
+   Eliminas la ventana de agregación.
+   • Opción industrial: Agregación jerárquica con Kafka entre niveles.
+
+   ¿Te interesa que exploremos alguna de estas variantes? El async SGD
+   (FedBuff) encajaría muy bien con la filosofía event-driven que ya
+   tenemos.
+
