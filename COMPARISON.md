@@ -22,12 +22,17 @@ This document compares the two Federated Learning implementations built from `ne
 │   ├── docker-compose.yml        1 aggregator + 2 workers
 │   └── README.md
 │
-├── client.py                     ← Flower client (framework-based)
-├── server.py                     ← Flower server
-├── Dockerfile                    ← Flower worker image
-├── Dockerfile.server             ← Flower server image
-├── docker-compose.yml            ← Flower orchestration
-└── neural.py                     ← Original training script
+├── flower/                       ← Flower framework-based example
+│   ├── client.py                 Flower client
+│   ├── server.py                 Flower server
+│   ├── Dockerfile                Flower worker image
+│   ├── Dockerfile.server         Flower server image
+│   ├── docker-compose.yml        Flower orchestration
+│   ├── neural.py                 Original training script
+│   └── requirements.txt
+│
+├── COMPARISON.md                 ← This file
+└── FL.pdf                        ← Architecture reference
 ```
 
 ---
@@ -37,7 +42,7 @@ This document compares the two Federated Learning implementations built from `ne
 ### 1. Flower (framework-based)
 
 ```bash
-cd /home/mario/fl
+cd /home/mario/fl/flower
 docker compose up --build
 ```
 
@@ -79,7 +84,7 @@ curl http://localhost:8000/status | python -m json.tool
 
 ## Architecture Comparison
 
-| Aspect | Flower (`/`) | Custom (`custom_fl/`) |
+| Aspect | Flower (`flower/`) | Custom (`custom_fl/`) |
 |--------|-------------|----------------------|
 | **Communication protocol** | gRPC + Flower binary protocol | HTTP REST + SafeTensors file upload/download |
 | **Serialization** | Protobuf (hidden) | SafeTensors (explicit, versioned) |
@@ -100,10 +105,10 @@ curl http://localhost:8000/status | python -m json.tool
 
 | File | Role |
 |------|------|
-| `server.py` | Thin wrapper around `fl.server.start_server()` with `FedAvg` strategy |
-| `client.py` | `fl.client.NumPyClient` implementing `get_parameters`, `fit`, `evaluate` |
-| `neural.py` | Model definition + training loop, imported by `client.py` |
-| `Dockerfile` / `Dockerfile.server` | Standard Python images with Flower + PyTorch |
+| `flower/server.py` | Thin wrapper around `fl.server.start_server()` with `FedAvg` strategy |
+| `flower/client.py` | `fl.client.NumPyClient` implementing `get_parameters`, `fit`, `evaluate` |
+| `flower/neural.py` | Model definition + training loop, imported by `client.py` |
+| `flower/Dockerfile` / `flower/Dockerfile.server` | Standard Python images with Flower + PyTorch |
 
 **Flow:**
 1. Server starts and waits for clients.
