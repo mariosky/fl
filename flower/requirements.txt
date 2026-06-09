@@ -1,0 +1,6 @@
+torch==2.2.0
+torchvision==0.17.0
+numpy<2
+matplotlib
+flwr==1.6.0
+safetensors

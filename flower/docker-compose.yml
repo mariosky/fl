@@ -1,0 +1,59 @@
+version: "3.8"
+
+services:
+  server:
+    build:
+      context: .
+      dockerfile: Dockerfile.server
+    container_name: fl_server
+    ports:
+      - "8080:8080"
+    command: ["--rounds", "5", "--min-available-clients", "2"]
+    networks:
+      - fl_network
+
+  client1:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: fl_client_1
+    depends_on:
+      - server
+    command:
+      - "--partition-id=0"
+      - "--num-partitions=2"
+      - "--server-address=server:8080"
+    networks:
+      - fl_network
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+  client2:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: fl_client_2
+    depends_on:
+      - server
+    command:
+      - "--partition-id=1"
+      - "--num-partitions=2"
+      - "--server-address=server:8080"
+    networks:
+      - fl_network
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+networks:
+  fl_network:
+    driver: bridge

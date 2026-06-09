@@ -1,0 +1,51 @@
+version: "3.8"
+
+services:
+  aggregator:
+    build:
+      context: .
+      dockerfile: aggregator/Dockerfile
+    container_name: fl_aggregator
+    ports:
+      - "8000:8000"
+    volumes:
+      - aggregator_models:/app/models
+      - aggregator_uploads:/app/uploads
+    networks:
+      - custom_fl_network
+
+  worker1:
+    build:
+      context: .
+      dockerfile: worker/Dockerfile
+    container_name: fl_worker_1
+    depends_on:
+      - aggregator
+    command:
+      - "--server=http://aggregator:8000"
+      - "--partition-id=0"
+      - "--num-partitions=2"
+    networks:
+      - custom_fl_network
+
+  worker2:
+    build:
+      context: .
+      dockerfile: worker/Dockerfile
+    container_name: fl_worker_2
+    depends_on:
+      - aggregator
+    command:
+      - "--server=http://aggregator:8000"
+      - "--partition-id=1"
+      - "--num-partitions=2"
+    networks:
+      - custom_fl_network
+
+volumes:
+  aggregator_models:
+  aggregator_uploads:
+
+networks:
+  custom_fl_network:
+    driver: bridge
