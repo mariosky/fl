@@ -1,0 +1,75 @@
+version: "3.8"
+
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: fl_redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - fl_net
+
+  aggregator:
+    build:
+      context: .
+      dockerfile: aggregator/Dockerfile
+    container_name: fl_aggregator
+    depends_on:
+      - redis
+    volumes:
+      - shared_data:/shared
+    environment:
+      - REDIS_URL=redis://redis:6379/0
+      - SHARED_DIR=/shared
+      - MIN_UPDATES=2
+      - TARGET_ROUNDS=5
+    networks:
+      - fl_net
+
+  worker1:
+    build:
+      context: .
+      dockerfile: worker/Dockerfile
+    container_name: fl_worker_1
+    depends_on:
+      - redis
+      - aggregator
+    volumes:
+      - shared_data:/shared
+    environment:
+      - REDIS_URL=redis://redis:6379/0
+      - SHARED_DIR=/shared
+      - WORKER_ID=worker_1
+      - PARTITION_ID=0
+      - NUM_PARTITIONS=2
+    networks:
+      - fl_net
+
+  worker2:
+    build:
+      context: .
+      dockerfile: worker/Dockerfile
+    container_name: fl_worker_2
+    depends_on:
+      - redis
+      - aggregator
+    volumes:
+      - shared_data:/shared
+    environment:
+      - REDIS_URL=redis://redis:6379/0
+      - SHARED_DIR=/shared
+      - WORKER_ID=worker_2
+      - PARTITION_ID=1
+      - NUM_PARTITIONS=2
+    networks:
+      - fl_net
+
+volumes:
+  shared_data:
+  redis_data:
+
+networks:
+  fl_net:
+    driver: bridge

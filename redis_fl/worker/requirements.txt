@@ -1,0 +1,6 @@
+redis==5.0.4
+torch==2.2.0
+torchvision==0.17.0
+numpy<2
+matplotlib
+safetensors
