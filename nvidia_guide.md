@@ -104,6 +104,54 @@ Si muestra las GPUs, todo está listo.
 
 ---
 
+## 5. Manejo de volúmenes en Docker Compose (FL)
+
+### Dónde quedan los archivos
+
+En `docker-compose.yml` se usan dos tipos de volúmenes:
+
+```yaml
+volumes:
+  - ./shared:/shared        # bind mount: visible en el host
+  - cifar_data:/app/data    # named volume: gestionado por Docker
+```
+
+- **Bind mount (`./shared`)**: los modelos globales y updates quedan en `./shared/` del proyecto (host).
+- **Named volume (`cifar_data`)**: los datos de CIFAR-10 se guardan en el directorio de volúmenes de Docker (`/var/lib/docker/volumes/...`).
+
+### Limpiar resultados entre corridas (sin borrar los datos)
+
+```bash
+# Borrar solo los modelos y updates, conservando CIFAR-10
+rm -rf redis_fl/shared/*
+```
+
+### Borrar TODO (contenedores + volúmenes + redes)
+
+```bash
+docker compose down -v
+```
+
+> `-v` elimina los named volumes (`cifar_data`, `redis_data`). Los bind mounts (`./shared`) no se borran, solo se vacían.
+
+### Borrar solo un volumen específico
+
+```bash
+# Con los contenedores detenidos
+docker volume rm redis_fl_cifar_data
+
+# O vaciarlo sin borrarlo
+docker run --rm -v redis_fl_cifar_data:/data alpine sh -c "rm -rf /data/*"
+```
+
+### Ver la ruta real de un named volume en el host
+
+```bash
+docker volume inspect redis_fl_cifar_data --format '{{ .Mountpoint }}'
+```
+
+---
+
 ## Referencias rápidas
 
 - [NVIDIA Container Toolkit docs](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/install-guide.html)

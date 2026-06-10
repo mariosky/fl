@@ -20,6 +20,7 @@ services:
       - redis
     volumes:
       - ./shared:/shared
+      - cifar_data:/app/data
     environment:
       - REDIS_URL=redis://redis:6379/0
       - SHARED_DIR=/shared
@@ -38,6 +39,7 @@ services:
       - aggregator
     volumes:
       - ./shared:/shared
+      - cifar_data:/app/data
     environment:
       - REDIS_URL=redis://redis:6379/0
       - SHARED_DIR=/shared
@@ -64,6 +66,7 @@ services:
       - aggregator
     volumes:
       - ./shared:/shared
+      - cifar_data:/app/data
     environment:
       - REDIS_URL=redis://redis:6379/0
       - SHARED_DIR=/shared
@@ -82,6 +85,7 @@ services:
 
 volumes:
   redis_data:
+  cifar_data:
 
 networks:
   fl_net:
