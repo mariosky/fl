@@ -163,6 +163,9 @@ docker compose down
 
 # Detener y borrar TODO (volúmenes, modelos en Docker, redes)
 docker compose down -v
+
+#Opcional:
+sudo rm -rf  /home/user/data/docker/volumes/redis_fl_*
 ```
 
 ### 7. Dónde quedan los archivos
