@@ -1,7 +1,7 @@
 fastapi==0.111.0
 uvicorn[standard]==0.30.0
 python-multipart==0.0.27
-torch==2.2.0
+torch==2.12.0
 torchvision==0.17.0
 numpy<2
 matplotlib
