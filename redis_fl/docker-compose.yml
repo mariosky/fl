@@ -46,6 +46,13 @@ services:
       - NUM_PARTITIONS=2
     networks:
       - fl_net
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
 
   worker2:
     build:
@@ -65,6 +72,13 @@ services:
       - NUM_PARTITIONS=2
     networks:
       - fl_net
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
 
 volumes:
   shared_data:

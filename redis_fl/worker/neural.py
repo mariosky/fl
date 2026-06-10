@@ -45,14 +45,16 @@ val_size = 5000
 train_size = len(trainset) - val_size
 train_ds, val_ds = random_split(trainset,[train_size, val_size],generator=torch.manual_seed(random_seed))
 
-def get_default_device():
-    """Pick GPU if available, else CPU"""
-    device = (
-        "cuda" if torch.cuda.is_available()
-        else "mps" if torch.backends.mps.is_available()
-        else "cpu"
-    )
-    return torch.device(device)
+def get_default_device(partition_id=0):
+    """Pick GPU if available, else MPS, else CPU.
+    With multiple CUDA GPUs, assigns one per partition_id."""
+    if torch.cuda.is_available():
+        num_gpus = torch.cuda.device_count()
+        gpu_index = partition_id % num_gpus
+        return torch.device(f"cuda:{gpu_index}")
+    if torch.backends.mps.is_available():
+        return torch.device("mps")
+    return torch.device("cpu")
 
 def to_device(data, device):
     """Move tensor(s) to chosen device"""

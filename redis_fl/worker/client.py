@@ -68,7 +68,7 @@ def main():
     num_partitions = int(os.getenv("NUM_PARTITIONS", "2"))
 
     r = redis.from_url(redis_url, decode_responses=False)
-    device = get_default_device()
+    device = get_default_device(partition_id)
     print(f"[Worker {worker_id}] Device: {device}")
 
     train_dl, val_dl, num_samples = load_partition(partition_id, num_partitions)

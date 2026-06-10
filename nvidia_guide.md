@@ -1,0 +1,110 @@
+# Guía de instalación y configuración NVIDIA
+
+Guía rápida para resolver problemas comunes con drivers NVIDIA y habilitar GPU en contenedores Docker.
+
+---
+
+## 1. Diagnóstico
+
+Si `nvidia-smi` devuelve un error de version mismatch:
+
+```bash
+Failed to initialize NVML: Driver/library version mismatch
+NVML library version: 580.159
+```
+
+Verificar la versión real del módulo del kernel cargado:
+
+```bash
+cat /proc/driver/nvidia/version
+```
+
+Si la versión del **kernel module** es anterior a la de las **librerías de usuario**, el módulo quedó viejo cargado en memoria después de una actualización de paquetes.
+
+---
+
+## 2. Solución del mismatch
+
+### Opción A: Recargar el módulo (sin reiniciar)
+
+> Requiere que ningún proceso esté usando la GPU.
+
+```bash
+sudo modprobe -r nvidia_uvm nvidia_drm nvidia_modeset nvidia
+sudo modprobe nvidia nvidia_uvm nvidia_drm nvidia_modeset
+nvidia-smi
+```
+
+### Opción B: Reiniciar el sistema
+
+Si `nvidia_drm` está en uso por la sesión gráfica, el `modprobe -r` fallará. En ese caso, reiniciar es la opción más simple:
+
+```bash
+sudo reboot
+```
+
+---
+
+## 3. Instalar NVIDIA Container Toolkit (Docker GPU)
+
+Para que Docker pueda asignar GPUs a los contenedores, hay que instalar el toolkit oficial de NVIDIA.
+
+### 3.1 Agregar el repositorio
+
+```bash
+curl -fsSL https://nvidia.github.io/libnvidia-container/gpgkey | \
+  sudo gpg --dearmor -o /usr/share/keyrings/nvidia-container-toolkit-keyring.gpg
+
+curl -s -L https://nvidia.github.io/libnvidia-container/stable/deb/nvidia-container-toolkit.list | \
+  sed 's#deb https://#deb [signed-by=/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg] https://#g' | \
+  sudo tee /etc/apt/sources.list.d/nvidia-container-toolkit.list
+```
+
+### 3.2 Instalar el paquete
+
+```bash
+sudo apt-get update
+sudo apt-get install -y nvidia-container-toolkit
+```
+
+### 3.3 Configurar Docker
+
+```bash
+sudo nvidia-ctk runtime configure --runtime=docker
+sudo systemctl restart docker
+```
+
+---
+
+## 4. Verificación
+
+### Drivers en el host
+
+```bash
+nvidia-smi
+```
+
+Debe mostrar las GPUs sin errores.
+
+### Runtime en Docker
+
+```bash
+docker info | grep -i nvidia
+```
+
+Debe aparecer `nvidia` en la lista de runtimes.
+
+### Contenedor de prueba
+
+```bash
+docker run --rm --gpus all nvidia/cuda:12.1.0-base-ubuntu22.04 nvidia-smi
+```
+
+Si muestra las GPUs, todo está listo.
+
+---
+
+## Referencias rápidas
+
+- [NVIDIA Container Toolkit docs](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/install-guide.html)
+- Repositorio oficial: `https://nvidia.github.io/libnvidia-container`

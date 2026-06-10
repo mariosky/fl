@@ -32,14 +32,13 @@ def main():
     print(f"[Aggregator] Round {current_round}, waiting for {min_updates} updates...")
 
     last_id = "0"  # Start reading from the beginning of the stream
+    delivered = set()
 
     while current_round < target_rounds:
         # Blocking read from fl:updates
         messages = state.read_updates(last_id, block_ms=30000, count=10)
         if not messages:
             continue
-
-        delivered = set()
 
         for stream_name, msgs in messages:
             for msg_id, msg in msgs:
@@ -63,6 +62,7 @@ def main():
                 )
 
         # Check if we have enough unique updates to aggregate
+        print(delivered)
         if len(delivered) >= min_updates:
             print(f"[Aggregator] Round {current_round} complete. Aggregating...")
             new_path = state.aggregate(current_round, current_version, Cifar10CnnModel)
@@ -70,8 +70,11 @@ def main():
             if new_path:
                 current_version += 1
                 current_round += 1
+                delivered.clear()
                 state.publish_global(current_version, current_round, new_path)
                 print(f"[Aggregator] Published global v{current_version}, round {current_round}")
+        else:
+            print(f"[Aggregator] Round {current_round} waiting for updates. Waiting...")
 
     print("[Aggregator] Target rounds reached. Done.")
 
