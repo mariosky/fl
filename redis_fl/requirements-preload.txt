@@ -1,0 +1,7 @@
+# Dependencias mínimas para precargar CIFAR-10 en el host
+# Uso: pip install -r requirements-preload.txt
+#      python -c "import torchvision; torchvision.datasets.CIFAR10(root='./cifar_data', train=True, download=True)"
+
+torch==2.2.0
+torchvision==0.17.0
+numpy<2

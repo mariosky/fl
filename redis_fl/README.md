@@ -83,11 +83,51 @@ Arquitectura asíncrona y basada en eventos usando **Redis Streams** como broker
 
 ---
 
-## Cómo ejecutar
+## Cómo ejecutar desde cero
+
+### 1. Requisitos previos
+
+- Docker y Docker Compose instalados.
+- NVIDIA Container Toolkit configurado (solo si querés usar GPU). Ver [`nvidia_guide.md`](../nvidia_guide.md).
+
+### 2. Limpiar datos de corridas anteriores
+
+Para evitar que el aggregator lea modelos viejos del volumen compartido o que Redis quede en un estado inconsistente:
 
 ```bash
 cd /home/mario/fl/redis_fl
-docker compose up --build
+
+# Detener contenedores y borrar volúmenes de Docker
+docker compose down -v
+
+# Borrar modelos y updates del host
+rm -rf shared/models/* shared/updates/*
+
+# (Opcional) Borrar también los datos de CIFAR-10 si querés bajarlos de nuevo
+rm -rf cifar_data/*
+```
+
+> **Nota:** Si no limpiás `./shared/models/`, los workers de la nueva corrida podrían leer un `global_v5` de la corrida anterior y entrenar sobre un modelo que ya estuvo entrenado.
+
+### 3. Descargar CIFAR-10 una sola vez (opcional pero recomendado)
+
+Esto evita que los workers descarguen el dataset cada vez que se recrean los contenedores:
+
+```bash
+mkdir -p cifar_data
+python3 -c "
+import torchvision
+torchvision.datasets.CIFAR10(root='cifar_data', train=True, download=True)
+torchvision.datasets.CIFAR10(root='cifar_data', train=False, download=True)
+"
+```
+
+El `docker-compose.yml` ya monta `./cifar_data:/app/data` en los workers.
+
+### 4. Levantar los contenedores
+
+```bash
+docker compose up --build -d
 ```
 
 Esto levanta:
@@ -95,7 +135,43 @@ Esto levanta:
 - **Aggregator** (1 instancia)
 - **Worker 1** y **Worker 2** (particionan CIFAR-10)
 
-El volumen compartido `shared_data` monta `/shared` en todos los contenedores.
+### 5. Verificar que está corriendo
+
+```bash
+# Estado de los contenedores
+docker compose ps
+
+# Logs del aggregator
+docker logs -f fl_aggregator
+
+# Logs de los workers
+docker logs -f fl_worker_1
+docker logs -f fl_worker_2
+```
+
+El aggregator publica mensajes como:
+```
+[Aggregator] Published global v1, round 1
+[Aggregator] Target rounds reached. Done.
+```
+
+### 6. Detener y limpiar
+
+```bash
+# Solo detener (conserva volúmenes y datos)
+docker compose down
+
+# Detener y borrar TODO (volúmenes, modelos en Docker, redes)
+docker compose down -v
+```
+
+### 7. Dónde quedan los archivos
+
+| Ubicación | Contenido |
+|-----------|-----------|
+| `./shared/models/` | Modelos globales (`global_v0.safetensors` … `global_v5.safetensors`) |
+| `./shared/updates/` | Updates de cada worker por round |
+| `./cifar_data/` | Dataset CIFAR-10 (persistente entre corridas) |
 
 ---
 

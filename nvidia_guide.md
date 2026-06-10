@@ -154,9 +154,10 @@ docker volume inspect redis_fl_cifar_data --format '{{ .Mountpoint }}'
 
 Si querés evitar que los workers esperen la descarga la primera vez, podés bajar los datos de antemano.
 
-**Opción A: con Python local (si tenés `torchvision`)**
+**Opción A: con Python local**
 
 ```bash
+pip install -r redis_fl/requirements-preload.txt
 python3 -c "
 import torchvision
 torchvision.datasets.CIFAR10(root='./cifar_data', train=True, download=True)
