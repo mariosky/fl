@@ -19,7 +19,7 @@ services:
     depends_on:
       - redis
     volumes:
-      - shared_data:/shared
+      - ./shared:/shared
     environment:
       - REDIS_URL=redis://redis:6379/0
       - SHARED_DIR=/shared
@@ -37,7 +37,7 @@ services:
       - redis
       - aggregator
     volumes:
-      - shared_data:/shared
+      - ./shared:/shared
     environment:
       - REDIS_URL=redis://redis:6379/0
       - SHARED_DIR=/shared
@@ -63,7 +63,7 @@ services:
       - redis
       - aggregator
     volumes:
-      - shared_data:/shared
+      - ./shared:/shared
     environment:
       - REDIS_URL=redis://redis:6379/0
       - SHARED_DIR=/shared
@@ -81,7 +81,6 @@ services:
               capabilities: [gpu]
 
 volumes:
-  shared_data:
   redis_data:
 
 networks:
