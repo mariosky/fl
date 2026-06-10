@@ -150,6 +150,42 @@ docker run --rm -v redis_fl_cifar_data:/data alpine sh -c "rm -rf /data/*"
 docker volume inspect redis_fl_cifar_data --format '{{ .Mountpoint }}'
 ```
 
+### Precargar CIFAR-10 antes de levantar los contenedores
+
+Si querés evitar que los workers esperen la descarga la primera vez, podés bajar los datos de antemano.
+
+**Opción A: con Python local (si tenés `torchvision`)**
+
+```bash
+python3 -c "
+import torchvision
+torchvision.datasets.CIFAR10(root='./cifar_data', train=True, download=True)
+torchvision.datasets.CIFAR10(root='./cifar_data', train=False, download=True)
+print('CIFAR-10 listo')
+"
+```
+
+**Opción B: con Docker (sin depender del entorno local)**
+
+```bash
+mkdir -p cifar_data
+docker run --rm -v $(pwd)/cifar_data:/data python:3.11-slim bash -c "
+pip install torchvision && python -c '
+import torchvision
+torchvision.datasets.CIFAR10(root=\"/data\", train=True, download=True)
+torchvision.datasets.CIFAR10(root=\"/data\", train=False, download=True)
+print(\"CIFAR-10 listo\")
+'
+"
+```
+
+Después montás esa carpeta en los contenedores cambiando el volumen en `docker-compose.yml`:
+
+```yaml
+volumes:
+  - ./cifar_data:/app/data
+```
+
 ---
 
 ## Referencias rápidas
