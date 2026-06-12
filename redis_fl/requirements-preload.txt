@@ -2,6 +2,6 @@
 # Uso: pip install -r requirements-preload.txt
 #      python -c "import torchvision; torchvision.datasets.CIFAR10(root='./cifar_data', train=True, download=True)"
 
-torch==2.2.0
+torch==2.12.0
 torchvision==0.17.0
 numpy<2
