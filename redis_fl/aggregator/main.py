@@ -5,6 +5,8 @@ import sys
 from pathlib import Path
 
 import redis
+import redis.exceptions
+
 from safetensors.torch import save_file
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -14,6 +16,20 @@ from state import FLState
 
 def main():
     r = redis.from_url(os.getenv("REDIS_URL", "redis://localhost:6379/0"))
+    redis_ready = False
+    while not redis_ready:
+        try:
+            if r.ping():
+                print("Redis is connected", flush=True)
+                redis_ready = True
+        except (redis.exceptions.ConnectionError, redis.exceptions.TimeoutError) as e:
+            print(f"Redis connection error: {e}", flush=True)
+            print("Waiting for redis", flush=True)
+            time.sleep(3)
+        except Exception as e:
+            print(f"Waiting for redis: {e}", flush=True)
+            time.sleep(3)
+
     shared_dir = os.getenv("SHARED_DIR", "/shared")
     min_updates = int(os.getenv("MIN_UPDATES", "2"))
     target_rounds = int(os.getenv("TARGET_ROUNDS", "5"))

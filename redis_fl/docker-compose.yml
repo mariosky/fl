@@ -20,6 +20,7 @@ services:
       - redis
     volumes:
       - ./shared:/shared
+      - ./cifar_data:/app/data
     environment:
       - REDIS_URL=redis://redis:6379/0
       - SHARED_DIR=/shared
